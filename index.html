@@ -24,7 +24,6 @@
     </style>
 </head>
 <body>
-
 <div class="card">
     <h1>📄 Generador de Quiz desde PDF</h1>
     <div class="box-pdf">
@@ -48,7 +47,6 @@
     </div>
     <button id="btnIniciar" onclick="iniciarProceso()">Generar Quiz del PDF</button>
 </div>
-
 <div class="card" id="panelQuiz" style="display: none;">
     <h2 id="tituloQuiz" style="margin-top:0; color: #4f46e5;">Evaluación</h2>
     <div id="listaPreguntas"></div>
@@ -58,72 +56,43 @@
         <p id="txtMsg"></p>
     </div>
 </div>
-
 <script>
-    var preguntas = [];
-    var elegidas = {};
+    var preguntas = [], elegidas = {};
 
     function obtenerMotorPDF() {
         return new Promise(function(ok, err) {
             if (window.pdfjsLib) return ok(window.pdfjsLib);
-            var h = [99,100,110,106,115,46,99,108,111,117,100,102,108,97,114,101,46,99,111,109].map(function(c){return String.fromCharCode(c);}).join("");
+            var h = [99,100,110,106,115,46,99,108,111,117,100,102,108,97,114,101,46,99,111,109].map(function(c){ return String.fromCharCode(c); }).join("");
             var ruta = "https://" + h + "/ajax/libs/pdf.js/2.16.105";
             var sc = document.createElement("script");
             sc.src = ruta + "/pdf.min.js";
-            sc.onload = function() {
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = ruta + "/pdf.worker.min.js";
-                ok(window.pdfjsLib);
-            };
-            sc.onerror = function() { err("No se pudo cargar el lector."); };
+            sc.onload = function() { window.pdfjsLib.GlobalWorkerOptions.workerSrc = ruta + "/pdf.worker.min.js"; ok(window.pdfjsLib); };
+            sc.onerror = function() { err("No se pudo cargar el lector PDF."); };
             document.head.appendChild(sc);
         });
     }
 
     async function iniciarProceso() {
-        var input = document.getElementById("archivoPDF");
-        var msg = document.getElementById("msgEstado");
-        var btn = document.getElementById("btnIniciar");
-
-        if (!input.files || !input.files[0]) {
-            alert("Por favor selecciona primero un archivo PDF arriba.");
-            return;
-        }
-
+        var input = document.getElementById("archivoPDF"), msg = document.getElementById("msgEstado"), btn = document.getElementById("btnIniciar");
+        if (!input.files || !input.files[0]) { alert("Selecciona primero un archivo PDF arriba."); return; }
         var file = input.files[0];
-        btn.disabled = true;
-        btn.textContent = "⏳ Leyendo PDF y creando quiz...";
-        msg.textContent = "⏳ Procesando: " + file.name;
-
+        btn.disabled = true; btn.textContent = "⏳ Leyendo PDF y creando quiz..."; msg.textContent = "⏳ Procesando: " + file.name;
         try {
             var lib = await obtenerMotorPDF();
-            var buffer = await file.arrayBuffer();
-            var pdf = await lib.getDocument({ data: buffer }).promise;
+            var pdf = await lib.getDocument({ data: await file.arrayBuffer() }).promise;
             var texto = "";
-            var limite = Math.min(pdf.numPages, 20);
-
-            for (var i = 1; i <= limite; i++) {
-                var pag = await pdf.getPage(i);
-                var cont = await pag.getTextContent();
+            for (var i = 1; i <= Math.min(pdf.numPages, 20); i++) {
+                var pag = await pdf.getPage(i), cont = await pag.getTextContent();
                 texto += cont.items.map(function(it){ return it.str; }).join(" ") + " ";
             }
-
             texto = texto.replace(/\s+/g, " ").trim();
-            if (texto.length < 60) {
-                msg.textContent = "⚠️ Este PDF es una imagen escaneada sin texto seleccionable.";
-                btn.disabled = false;
-                btn.textContent = "Generar Quiz del PDF";
-                return;
-            }
-
-            msg.textContent = "✅ PDF leído correctamente (" + pdf.numPages + " páginas)";
-            var cant = parseInt(document.getElementById("cantPreg").value);
-            preguntas = armarPreguntas(texto, cant, file.name);
+            if (texto.length < 60) { msg.textContent = "⚠️ PDF escaneado sin texto seleccionable."; btn.disabled = false; btn.textContent = "Generar Quiz del PDF"; return; }
+            msg.textContent = "✅ PDF leído (" + pdf.numPages + " páginas)";
+            preguntas = armarPreguntas(texto, parseInt(document.getElementById("cantPreg").value), file.name);
             elegidas = {};
-
             document.getElementById("boxNota").style.display = "none";
             document.getElementById("btnNota").style.display = "block";
             document.getElementById("tituloQuiz").textContent = "Quiz: " + file.name;
-
             var html = "";
             for (var q = 0; q < preguntas.length; q++) {
                 html += '<div class="preg"><strong>' + (q + 1) + '. ' + preguntas[q].t + '</strong>';
@@ -134,39 +103,26 @@
             }
             document.getElementById("listaPreguntas").innerHTML = html;
             document.getElementById("panelQuiz").style.display = "block";
-        } catch (e) {
-            msg.textContent = "❌ Error: " + e;
-        }
-
-        btn.disabled = false;
-        btn.textContent = "Generar Quiz del PDF";
+        } catch (e) { msg.textContent = "❌ Error: " + e; }
+        btn.disabled = false; btn.textContent = "Generar Quiz del PDF";
     }
 
     function armarPreguntas(txt, cant, nombre) {
         var frases = txt.split(/[.!?]+/).map(function(s){ return s.trim(); }).filter(function(s){ return s.length > 50 && s.length < 180; });
         var palsTodas = txt.split(/\s+/).map(function(w){ return w.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ]/g, ""); }).filter(function(w){ return w.length >= 6; });
         var salida = [];
-
         for (var i = 0; i < frases.length && salida.length < cant; i++) {
-            var idx = Math.floor((i * frases.length) / cant);
-            var palabras = frases[idx].split(" ");
-            var clave = "", pos = -1;
-
+            var idx = Math.floor((i * frases.length) / cant), palabras = frases[idx].split(" "), clave = "", pos = -1;
             for (var p = Math.floor(palabras.length * 0.3); p < palabras.length; p++) {
                 var limpia = palabras[p].replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ]/g, "");
                 if (limpia.length >= 6) { clave = limpia; pos = p; break; }
             }
-
             if (clave) {
                 palabras[pos] = "________";
                 var d1 = palsTodas[Math.floor(Math.random() * palsTodas.length)] || "concepto";
                 var d2 = palsTodas[Math.floor(Math.random() * palsTodas.length)] || "sistema";
                 var mezcla = [{ txt: clave, ok: true }, { txt: d1, ok: false }, { txt: d2, ok: false }].sort(function(){ return Math.random() - 0.5; });
-                salida.push({
-                    t: 'Completa según el PDF: "' + palabras.join(" ") + '"',
-                    ops: mezcla.map(function(m){ return m.txt; }),
-                    ok: mezcla.findIndex(function(m){ return m.ok; })
-                });
+                salida.push({ t: 'Completa según el PDF: "' + palabras.join(" ") + '"', ops: mezcla.map(function(m){ return m.txt; }), ok: mezcla.findIndex(function(m){ return m.ok; }) });
             }
         }
         return salida.length ? salida : [{ t: 'Tema del archivo "' + nombre + '":', ops: [txt.substring(0, 75) + "...", "Otro tema", "Ninguna"], ok: 0 }];
@@ -175,26 +131,24 @@
     function marcar(q, o) {
         if (document.getElementById("boxNota").style.display === "block") return;
         elegidas[q] = o;
-        for (var k = 0; k < preguntas[q].ops.length; k++) {
-            document.getElementById("p" + q + "o" + k).classList.remove("sel");
-        }
+        for (var k = 0; k < preguntas[q].ops.length; k++) document.getElementById("p" + q + "o" + k).classList.remove("sel");
         document.getElementById("p" + q + "o" + o).classList.add("sel");
     }
 
     function verNota() {
-        if (Object.keys(elegidas).length < preguntas.length) {
-            alert("Responde todas las preguntas primero.");
-            return;
-        }
+        if (Object.keys(elegidas).length < preguntas.length) return alert("Responde todas las preguntas primero.");
         var aciertos = 0;
         for (var i = 0; i < preguntas.length; i++) {
             var e = elegidas[i];
-            if (e === preguntas[i].ok) {
-                aciertos++;
-                document.getElementById("p" + i + "o" + e).classList.add("ok");
-            } else {
-                document.getElementById("p" + i + "o" + e).classList.add("mal");
-                document.getElementById("p" + i + "o" + preguntas[i].ok).classList.add("ok");
-            }
+            if (e === preguntas[i].ok) { aciertos++; document.getElementById("p" + i + "o" + e).classList.add("ok"); }
+            else { document.getElementById("p" + i + "o" + e).classList.add("mal"); document.getElementById("p" + i + "o" + preguntas[i].ok).classList.add("ok"); }
         }
         var nota = Math.round((aciertos / preguntas.length) * 20);
+        document.getElementById("txtNota").textContent = aciertos + " / " + preguntas.length + " (Nota: " + nota + "/20)";
+        document.getElementById("txtMsg").textContent = nota >= 14 ? "¡Excelente comprensión del PDF!" : "Repasa el documento e inténtalo de nuevo.";
+        document.getElementById("boxNota").style.display = "block";
+        document.getElementById("btnNota").style.display = "none";
+    }
+</script>
+</body>
+</html>
