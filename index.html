@@ -32,7 +32,7 @@
     <div class="upload-zone">
         <label for="pdfInput" style="font-size: 1.05rem; color: var(--primary); cursor: pointer;">📂 Selecciona tu archivo PDF aquí</label>
         <input type="file" id="pdfInput" accept="application/pdf" style="margin-top: 0.8rem;">
-        <div class="estado" id="estadoPDF">⏳ Cargando motor lector de PDF...</div>
+        <div class="estado" id="estadoPDF">✅ Listo. Selecciona tu archivo PDF.</div>
     </div>
     <div class="grid-2">
         <div>
@@ -62,15 +62,22 @@
 </div>
 <script>
     let textoExtraidoPDF = "", nombreArchivoPDF = "", preguntasActuales = [], respuestasUsuario = {};
-    const rutaBase = "https://" + String.fromCharCode(99,100,110,106,115,46,99,108,111,117,100,102,108,97,114,101,46,99,111,109) + "/ajax/libs/pdf.js/3.11.174";
-    const s = document.createElement("script");
 
-    s.src = rutaBase + "/pdf.min.js";
-    s.onload = () => {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = rutaBase + "/pdf.worker.min.js";
-        document.getElementById("estadoPDF").textContent = "✅ Motor listo. Selecciona tu archivo PDF.";
-    };
-    document.head.appendChild(s);
+    function cargarLectorPDF() {
+        return new Promise((resolve, reject) => {
+            if (window.pdfjsLib) return resolve(window.pdfjsLib);
+            const dom = String.fromCharCode(99,100,110,106,115,46,99,108,111,117,100,102,108,97,114,101,46,99,111,109);
+            const base = "https://" + dom + "/ajax/libs/pdf.js/2.16.105";
+            const sc = document.createElement("script");
+            sc.src = base + "/pdf.min.js";
+            sc.onload = () => {
+                window.pdfjsLib.GlobalWorkerOptions.workerSrc = base + "/pdf.worker.min.js";
+                resolve(window.pdfjsLib);
+            };
+            sc.onerror = () => reject(new Error("No se pudo descargar el lector PDF"));
+            document.head.appendChild(sc);
+        });
+    }
 
     document.getElementById('pdfInput').addEventListener('change', async function(e) {
         const archivo = e.target.files[0];
@@ -79,7 +86,8 @@
         const estado = document.getElementById('estadoPDF'), btn = document.getElementById('btnGenerar');
         estado.textContent = "⏳ Leyendo contenido del PDF..."; btn.disabled = true;
         try {
-            const pdf = await window.pdfjsLib.getDocument({ data: await archivo.arrayBuffer() }).promise;
+            const lib = await cargarLectorPDF();
+            const pdf = await lib.getDocument({ data: await archivo.arrayBuffer() }).promise;
             let txt = "";
             for (let i = 1; i <= Math.min(pdf.numPages, 20); i++) {
                 const p = await pdf.getPage(i), c = await p.getTextContent();
@@ -88,7 +96,7 @@
             textoExtraidoPDF = txt.replace(/\s+/g, ' ').trim();
             if (textoExtraidoPDF.length < 80) { estado.textContent = "⚠️ PDF escaneado sin texto seleccionable."; }
             else { estado.textContent = `✅ PDF cargado: "${nombreArchivoPDF}" (${pdf.numPages} págs.)`; btn.disabled = false; }
-        } catch (err) { estado.textContent = "❌ Error al leer el PDF."; }
+        } catch (err) { estado.textContent = "❌ Error: " + err.message; }
     });
 
     async function procesarYGenerar() {
@@ -103,7 +111,8 @@
 
         if (key) {
             try {
-                const url = "https://generativelanguage." + "https://googleapis.com" + key;
+                const apiDom = String.fromCharCode(103,101,110,101,114,97,116,105,118,101,108,97,110,103,117,97,103,101,46,103,111,111,103,108,101,97,112,105,115,46,99,111,109);
+                const url = "https://" + apiDom + "/v1beta/models/gemini-2.0-flash:generateContent?key=" + key;
                 const prompt = `Genera ${cant} preguntas de opción múltiple en español sobre este texto. Responde SOLO JSON válido: [{"q":"pregunta","opciones":["A","B","C"],"correcta":0}]. Texto: ${textoExtraidoPDF.substring(0, 12000)}`;
                 const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
                 const d = await r.json();
@@ -139,15 +148,3 @@
                 res.push({ q: `Completa según el PDF: "${pQ.join(' ')}"`, opciones: ops.map(o => o.t), correcta: ops.findIndex(o => o.c) });
             }
         }
-        return res.length ? res : [{ q: `Tema principal de "${nombreArchivoPDF}":`, opciones: [txt.substring(0, 75) + "...", "Otro tema", "Ninguna"], correcta: 0 }];
-    }
-
-    function elegir(i, j) {
-        if (document.getElementById('cajaResultado').style.display === 'block') return;
-        respuestasUsuario[i] = j;
-        preguntasActuales[i].opciones.forEach((_, k) => document.getElementById(`op-${i}-${k}`).classList.remove('seleccionada'));
-        document.getElementById(`op-${i}-${j}`).classList.add('seleccionada');
-    }
-
-    function calificarQuiz() {
-        if (Object.keys(respuestasUsuario).length < preguntasActuales.length) return alert("Responde todas las preguntas.");
