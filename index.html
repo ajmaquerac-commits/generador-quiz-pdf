@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Generador de Quiz desde PDF</title>
+    <script src="https://cloudflare.com"></script>
+    <style>
+        :root { --primary: #4f46e5; --success: #10b981; --danger: #ef4444; --dark: #0f172a; --bg: #f1f5f9; }
+        body { font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--dark); margin: 0; padding: 2rem 1rem; display: flex; flex-direction: column; align-items: center; }
+        .card { background: white; max-width: 780px; width: 100%; padding: 2rem; border-radius: 16px; box-shadow: 0 10px 25px rgba(0,0,0,0.08); margin-bottom: 1.5rem; box-sizing: border-box; }
+        h1 { margin-top: 0; color: var(--primary); text-align: center; }
+        .upload-zone { border: 2px dashed #94a3b8; border-radius: 12px; padding: 1.5rem; text-align: center; background: #f8fafc; margin-bottom: 1.2rem; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+        label { display: block; font-weight: 600; margin-bottom: 0.4rem; font-size: 0.9rem; }
+        input, select { width: 100%; padding: 0.75rem; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 0.95rem; box-sizing: border-box; }
+        button { width: 100%; padding: 0.95rem; border: none; border-radius: 8px; font-size: 1rem; font-weight: bold; cursor: pointer; background: var(--primary); color: white; transition: opacity 0.2s; }
+        button:hover { opacity: 0.92; }
+        button:disabled { background: #94a3b8; cursor: not-allowed; }
+        .estado { font-size: 0.9rem; color: #475569; margin-top: 0.6rem; font-weight: 500; }
+        .pregunta-box { border: 1px solid #e2e8f0; border-radius: 12px; padding: 1.2rem; margin-bottom: 1.2rem; background: #f8fafc; }
+        .pregunta-titulo { font-weight: 700; margin-bottom: 0.8rem; font-size: 1.05rem; }
+        .opcion { display: block; padding: 0.75rem 1rem; margin-bottom: 0.5rem; background: white; border: 2px solid #cbd5e1; border-radius: 8px; cursor: pointer; transition: all 0.15s; }
+        .opcion:hover { border-color: var(--primary); }
+        .opcion.seleccionada { border-color: var(--primary); background: #eff6ff; font-weight: 600; }
+        .opcion.correcta { border-color: var(--success); background: #ecfdf5; color: #065f46; }
+        .opcion.incorrecta { border-color: var(--danger); background: #fef2f2; color: #991b1b; }
+        .resultado-final { text-align: center; padding: 1.5rem; border-radius: 12px; background: #eff6ff; border: 2px solid var(--primary); display: none; margin-top: 1rem; }
+        .puntaje { font-size: 2.2rem; font-weight: 800; color: var(--primary); }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h1>📄 Generador de Quiz desde PDF</h1>
+    <div class="upload-zone">
+        <label for="pdfInput" style="font-size: 1.05rem; color: var(--primary); cursor: pointer;">📂 Selecciona tu archivo PDF aquí</label>
+        <input type="file" id="pdfInput" accept="application/pdf" style="margin-top: 0.8rem;">
+        <div class="estado" id="estadoPDF">Ningún archivo cargado aún.</div>
+    </div>
+    <div class="grid-2">
+        <div>
+            <label>Cantidad de Preguntas:</label>
+            <select id="numPreguntas">
+                <option value="3">3 Preguntas</option>
+                <option value="5" selected>5 Preguntas</option>
+                <option value="8">8 Preguntas</option>
+            </select>
+        </div>
+        <div>
+            <label>API Key de Gemini (Opcional):</label>
+            <input type="password" id="apiKeyInput" placeholder="Dejar vacío para modo automático">
+        </div>
+    </div>
+    <button id="btnGenerar" onclick="procesarYGenerar()" disabled>Generar Quiz del PDF</button>
+</div>
+
+<div class="card" id="zonaQuiz" style="display: none;">
+    <h2 id="tituloExamen" style="margin-top:0; color: var(--primary);">Evaluación del Documento</h2>
+    <div id="contenedorPreguntas"></div>
+    <button id="btnCalificar" onclick="calificarQuiz()" style="background: var(--success);">Finalizar y Ver Nota</button>
+    <div class="resultado-final" id="cajaResultado">
+        <div>Tu calificación final es:</div>
+        <div class="puntaje" id="textoPuntaje"></div>
+        <p id="mensajeFinal"></p>
+    </div>
+</div>
+
+<script>
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cloudflare.com';
+
+    let textoExtraidoPDF = "";
+    let nombreArchivoPDF = "";
+    let preguntasActuales = [];
+    let respuestasUsuario = {};
+
+    document.getElementById('pdfInput').addEventListener('change', async function(e) {
+        const archivo = e.target.files[0];
+        if (!archivo) return;
+
+        nombreArchivoPDF = archivo.name;
+        const estado = document.getElementById('estadoPDF');
+        const btn = document.getElementById('btnGenerar');
+        estado.textContent = "⏳ Leyendo contenido del PDF...";
+        btn.disabled = true;
+
+        try {
+            const arrayBuffer = await archivo.arrayBuffer();
+            const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+            let textoCompleto = "";
+
+            const maxPaginas = Math.min(pdf.numPages, 15);
+            for (let i = 1; i <= maxPaginas; i++) {
+                const pagina = await pdf.getPage(i);
+                const contenido = await pagina.getTextContent();
+                textoCompleto += contenido.items.map(item => item.str).join(' ') + " ";
+            }
+
+            textoExtraidoPDF = textoCompleto.replace(/\s+/g, ' ').trim();
+
+            if (textoExtraidoPDF.length < 80) {
+                estado.textContent = "⚠️ El PDF es una imagen escaneada sin texto seleccionable.";
+            } else {
+                estado.textContent = `✅ PDF listo: "${nombreArchivoPDF}" (${pdf.numPages} páginas leídas)`;
+                btn.disabled = false;
+            }
+        } catch (error) {
+            estado.textContent = "❌ Error al leer el PDF. Prueba con otro archivo.";
+        }
+    });
+
+    async function procesarYGenerar() {
+        const cantidad = parseInt(document.getElementById('numPreguntas').value);
+        const apiKey = document.getElementById('apiKeyInput').value.trim();
+        const btn = document.getElementById('btnGenerar');
+
+        respuestasUsuario = {};
+        document.getElementById('cajaResultado').style.display = 'none';
+        document.getElementById('btnCalificar').style.display = 'block';
+        document.getElementById('tituloExamen').textContent = `Quiz: ${nombreArchivoPDF}`;
+
+        btn.disabled = true;
+        btn.textContent = "⏳ Creando preguntas del documento...";
+
+        if (apiKey) {
+            try {
+                const prompt = `Genera exactamente ${cantidad} preguntas de opción múltiple en español basadas en este texto. Responde SOLO con un JSON válido: [{"q":"pregunta","opciones":["opción A","opción B","opción C"],"correcta":0}]. Texto: ${textoExtraidoPDF.substring(0, 12000)}`;
+                const resp = await fetch(`https://googleapis.com{apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                const data = await resp.json();
+                let rawText = data.candidates[0].content.parts[0].text.replace(/```json/g, '').replace(/```/g, '').trim();
+                preguntasActuales = JSON.parse(rawText);
+            } catch (err) {
+                alert("No se pudo conectar con la API Key. Usando modo automático local.");
+                preguntasActuales = generarPreguntasLocales(textoExtraidoPDF, cantidad);
+            }
+        } else {
+            preguntasActuales = generarPreguntasLocales(textoExtraidoPDF, cantidad);
+        }
+
+        renderizarPreguntas();
+        document.getElementById('zonaQuiz').style.display = 'block';
+        btn.disabled = false;
+        btn.textContent = "Generar Quiz del PDF";
+    }
+
+    function generarPreguntasLocales(texto, cantidad) {
+        const oraciones = texto.split(/[.!?]+/).map(s => s.trim()).filter(s => s.length > 55 && s.length < 180);
+        const preguntas = [];
+        const usadas = new Set();
+
+        for (let i = 0; i < oraciones.length && preguntas.length < cantidad; i++) {
+            const idx = Math.floor((i * oraciones.length) / cantidad);
+            if (usadas.has(idx)) continue;
+            usadas.add(idx);
+
+            const palabras = oraciones[idx].split(' ');
+            let palabraClave = "";
+            let posClave = -1;
+
+            for (let p = Math.floor(palabras.length * 0.3); p < palabras.length; p++) {
+                const limpia = palabras[p].replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ]/g, '');
+                if (limpia.length >= 6) {
+                    palabraClave = limpia;
+                    posClave = p;
+                    break;
+                }
+            }
+
+            if (palabraClave) {
+                const palabrasPregunta = [...palabras];
+                palabrasPregunta[posClave] = "________";
+                const otrasPalabras = texto.split(/\s+/).map(w => w.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ]/g, '')).filter(w => w.length >= 6 && w.toLowerCase() !== palabraClave.toLowerCase());
+                const dist1 = otrasPalabras[Math.floor(Math.random() * otrasPalabras.length)] || "procedimiento";
+                const dist2 = otrasPalabras[Math.floor(Math.random() * otrasPalabras.length)] || "estructura";
+
+                const opcionesMezcladas = [
+                    { texto: palabraClave, esCorrecta: true },
+                    { texto: dist1, esCorrecta: false },
+                    { texto: dist2, esCorrecta: false }
+                ].sort(() => Math.random() - 0.5);
