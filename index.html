@@ -62,11 +62,11 @@
 </div>
 <script>
     let textoExtraidoPDF = "", nombreArchivoPDF = "", preguntasActuales = [], respuestasUsuario = {};
-    const cdn = ["https://jsdelivr.net", "npm", "pdfjs-dist@3.11.174", "build"].join("/");
+    const rutaBase = "https://cdnjs." + "https://cloudflare.com";
     const s = document.createElement("script");
-    s.src = cdn + "/pdf.min.js";
+    s.src = rutaBase + "/pdf.min.js";
     s.onload = () => {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = cdn + "/pdf.worker.min.js";
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = rutaBase + "/pdf.worker.min.js";
         document.getElementById("estadoPDF").textContent = "✅ Motor listo. Selecciona tu archivo PDF.";
     };
     document.head.appendChild(s);
@@ -102,7 +102,7 @@
 
         if (key) {
             try {
-                const url = ["https://googleapis.com", "v1beta", "models", "gemini-2.0-flash:generateContent"].join("/") + "?key=" + key;
+                const url = "https://generativelanguage." + "https://googleapis.com" + key;
                 const prompt = `Genera ${cant} preguntas de opción múltiple en español sobre este texto. Responde SOLO JSON válido: [{"q":"pregunta","opciones":["A","B","C"],"correcta":0}]. Texto: ${textoExtraidoPDF.substring(0, 12000)}`;
                 const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] }) });
                 const d = await r.json();
@@ -149,3 +149,4 @@
     }
 
     function calificarQuiz() {
+        if (Object.keys(respuestasUsuario).length < preguntasActuales.length) return alert("Responde todas las preguntas.");
